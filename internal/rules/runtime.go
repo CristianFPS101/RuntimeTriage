@@ -163,7 +163,9 @@ func Managers(c config.Config, s probe.Snapshot) []Finding {
 		if c.Manager != "" {
 			evidence += ", declared " + c.Manager
 		}
-		if len(c.Locks) > 1 || c.Manager != "" && !managers[c.Manager] {
+		// npm shares one format between its two lockfiles and lets the shrinkwrap win.
+		npmOnly := len(managers) == 1 && managers["npm"]
+		if len(c.Locks) > 1 && !npmOnly || c.Manager != "" && !managers[c.Manager] {
 			state = Warning
 		}
 	}

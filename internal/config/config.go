@@ -36,7 +36,7 @@ type Config struct {
 }
 
 var Managers = []string{"npm", "pnpm", "yarn", "bun"}
-var locks = map[string]string{"package-lock.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun"}
+var locks = map[string]string{"npm-shrinkwrap.json": "npm", "package-lock.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun"}
 
 // NeedsContent separates existence markers from files whose contents we inspect.
 func NeedsContent(name string) bool {

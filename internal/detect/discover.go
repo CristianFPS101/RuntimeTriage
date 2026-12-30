@@ -116,7 +116,7 @@ func (s *scanner) walk(root *os.Root, dir string, depth int) {
 			switch name {
 			case "pyproject.toml", "requirements.txt", ".python-version", "uv.lock", "poetry.lock", "pyvenv.cfg":
 				project.Python = true
-			case "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", ".nvmrc", ".node-version":
+			case "package.json", "npm-shrinkwrap.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", ".nvmrc", ".node-version":
 				project.Node = true
 			case "tsconfig.json":
 				project.TypeScript = true

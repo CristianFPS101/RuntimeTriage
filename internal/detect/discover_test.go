@@ -42,7 +42,7 @@ func openDirectory(t *testing.T, dir string) *os.Root {
 func TestDiscoverNested(t *testing.T) {
 	dir := fixture(t,
 		"package.json", "tsconfig.json", "package-lock.json", ".nvmrc", ".node-version",
-		"pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "pyproject.toml",
+		"pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "npm-shrinkwrap.json", "pyproject.toml",
 		".env", ".env.example", ".env.required", ".venv/pyvenv.cfg",
 		".venv/Lib/package.json", "venv/package.json", "tools/requirements.txt",
 		"tools/.python-version", "tools/uv.lock", "tools/poetry.lock", "tools/venv/pyvenv.cfg",
@@ -56,7 +56,7 @@ func TestDiscoverNested(t *testing.T) {
 		Projects: []Project{
 			{Dir: ".", Python: true, Node: true, TypeScript: true, Files: []string{
 				".env", ".env.example", ".env.required", ".node-version", ".nvmrc",
-				".venv/pyvenv.cfg", "bun.lock", "bun.lockb", "package-lock.json", "package.json",
+				".venv/pyvenv.cfg", "bun.lock", "bun.lockb", "npm-shrinkwrap.json", "package-lock.json", "package.json",
 				"pnpm-lock.yaml", "pyproject.toml", "tsconfig.json", "yarn.lock",
 			}},
 			{Dir: "deploy", Files: []string{".env.required"}},
@@ -72,6 +72,14 @@ func TestDiscoverNested(t *testing.T) {
 		if got := Discover(root); !reflect.DeepEqual(got, want) {
 			t.Fatalf("Discover() = %#v\nwant %#v", got, want)
 		}
+	}
+}
+
+func TestDiscoverShrinkwrapOnly(t *testing.T) {
+	got := Discover(openDirectory(t, fixture(t, "npm-shrinkwrap.json")))
+	want := []Project{{Dir: ".", Node: true, Files: []string{"npm-shrinkwrap.json"}}}
+	if got.Incomplete || !reflect.DeepEqual(got.Projects, want) {
+		t.Fatalf("unexpected discovery: %#v", got)
 	}
 }
 

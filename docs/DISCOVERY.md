@@ -1,6 +1,6 @@
 # Project discovery
 
-RuntimeTriage starts at the requested directory and treats each nested directory with recognized markers as an independent project. The root has the relative name `.`. Python markers include `pyproject.toml`, `requirements.txt`, `.python-version`, `uv.lock`, `poetry.lock` and `pyvenv.cfg`. JavaScript markers include `package.json`, supported lockfiles, `.nvmrc` and `.node-version`. A `tsconfig.json` also triggers Node diagnostics. A project can have markers for both ecosystems.
+RuntimeTriage starts at the requested directory and treats each nested directory with recognized markers as an independent project. The root has the relative name `.`. Python markers include `pyproject.toml`, `requirements.txt`, `.python-version`, `uv.lock`, `poetry.lock` and `pyvenv.cfg`. JavaScript markers include `package.json`, supported lockfiles including `npm-shrinkwrap.json`, `.nvmrc` and `.node-version`. A `tsconfig.json` also triggers Node diagnostics. A project can have markers for both ecosystems.
 
 `.env.example` or `.env.required` can mark an environment-only project. A lone `.env` does not mark a project. The detector includes `.venv/pyvenv.cfg` and `venv/pyvenv.cfg` when present. It does not inspect the rest of those environments.
 
