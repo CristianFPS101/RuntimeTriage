@@ -146,3 +146,26 @@ func TestPartialAndAmbiguous(t *testing.T) {
 	has(t, r, "CI001", rules.Unknown)
 	has(t, r, "ENV001", rules.Unknown)
 }
+
+func TestInvalidUTF8CannotVerifyRequirement(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("TRIAGE_TEST_KEY", "present")
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".env.required")
+	for _, suffix := range []string{"", "\xff"} {
+		if err := os.WriteFile(path, []byte("\ufeffTRIAGE_TEST_KEY\r\n"+suffix), 0600); err != nil {
+			t.Fatal(err)
+		}
+		r := scanFixture(t, dir)
+		if suffix == "" {
+			has(t, r, "ENV001", rules.Pass)
+			continue
+		}
+		has(t, r, "CFG001", rules.Unknown)
+		for _, f := range r.Findings {
+			if f.ID == "ENV001" && f.State == rules.Pass {
+				t.Fatal("invalid requirement reported as verified")
+			}
+		}
+	}
+}
