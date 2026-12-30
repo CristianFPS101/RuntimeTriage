@@ -137,6 +137,61 @@ func snapshot(t *testing.T, d string) map[string]string {
 	}
 	return result
 }
+func TestENV001OncePerProjectKey(t *testing.T) {
+	const shared, second, value = "RT_TEST_SHARED_KEY", "RT_TEST_SECOND_KEY", "synthetic-shared-value"
+	d := t.TempDir()
+	for _, dir := range []string{"one", "two"} {
+		write(t, d, dir+"/.env.required", shared+"\n")
+		write(t, d, dir+"/.env.example", shared+"= # required\n"+second+"= # required\n")
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv(second, value)
+	for _, tc := range []struct {
+		name string
+		set  bool
+		text string
+		want rules.State
+		exit int
+	}{
+		{"missing", false, "", rules.Error, 1},
+		{"empty", true, "", rules.Warning, 0},
+		{"set", true, value, rules.Pass, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(shared, tc.text) // Register cleanup before removing any inherited value.
+			if !tc.set {
+				if err := os.Unsetenv(shared); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := scanFixture(t, d)
+			got := map[string]rules.State{}
+			count := 0
+			for _, f := range r.Findings {
+				if f.ID == "ENV001" {
+					got[f.Source] = f.State
+					count++
+				}
+			}
+			want := map[string]rules.State{
+				"project #1 / .env.required line 1": tc.want, "project #1 / .env.example line 2": rules.Pass,
+				"project #2 / .env.required line 1": tc.want, "project #2 / .env.example line 2": rules.Pass,
+			}
+			if count != 4 || !reflect.DeepEqual(got, want) || r.ExitCode() != tc.exit {
+				t.Fatalf("%d findings, exit %d: %v", count, r.ExitCode(), got)
+			}
+			b, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, private := range []string{shared, second, value} {
+				if strings.Contains(string(b), private) {
+					t.Fatal("JSON report exposed a name or value")
+				}
+			}
+		})
+	}
+}
 func TestReadOnlyAndPrivate(t *testing.T) {
 	d := filepath.Join(t.TempDir(), "private-user 空")
 	token := "fixture_" + strings.Repeat("private", 3)

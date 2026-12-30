@@ -137,7 +137,7 @@ SERVICE_ENDPOINT= # required
 OPTIONAL_LABEL=
 ```
 
-Ordinary examples are optional. RuntimeTriage reads `.env` only when explicit requirements exist. It checks required names against the process and the project's `.env` separately. Missing from both is an error. An empty value in either source is a warning. Presence in a file does not imply that the application loads it. RuntimeTriage does not evaluate substitutions, run shell syntax or load environment files into the process. Reports cite declaration lines instead of exposing names or values.
+Ordinary examples are optional. RuntimeTriage reads `.env` only when explicit requirements exist. It checks required names against the process and the project's `.env` separately. Missing from both is an error. An empty value in either source is a warning. Presence in a file does not imply that the application loads it. RuntimeTriage does not evaluate substitutions, run shell syntax or load environment files into the process. A name that both files require is reported once, at its line in `.env.required`. Reports cite declaration lines instead of exposing names or values.
 
 ## Limits and trust
 

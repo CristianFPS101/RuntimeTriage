@@ -33,6 +33,34 @@ func TestMalformed(t *testing.T) {
 		}
 	}
 }
+func TestRequiredOnce(t *testing.T) {
+	files := map[string]string{
+		".env.example":  "SHARED= # required\nEXAMPLE_ONLY= # required\n",
+		".env.required": "# names\nREQUIRED_ONLY\nSHARED\n",
+	}
+	for _, order := range [][]string{{".env.example", ".env.required"}, {".env.required", ".env.example"}} {
+		var c Config
+		for _, name := range order {
+			c.Add(name, []byte(files[name]))
+		}
+		got := map[string]string{}
+		for _, r := range c.Required {
+			got[r.Key] = r.Source
+		}
+		if len(c.Required) != 3 || len(c.Issues) > 0 || got["SHARED"] != ".env.required line 3" ||
+			got["EXAMPLE_ONLY"] != ".env.example line 2" || got["REQUIRED_ONLY"] != ".env.required line 2" {
+			t.Errorf("%v: %+v", order, c)
+		}
+	}
+	// A malformed file contributes nothing, so the other file stays the source.
+	var c Config
+	c.Add(".env.example", []byte(files[".env.example"]))
+	c.Add(".env.required", []byte("SHARED\nnot valid\n"))
+	if len(c.Required) != 2 || c.Required[0] != (Requirement{"SHARED", ".env.example line 1"}) || len(c.Issues) != 1 {
+		t.Error(c)
+	}
+}
+
 func TestEnvironment(t *testing.T) {
 	var c Config
 	c.Add(".env.example", []byte("OPTIONAL=x\nTOKEN= # required\n"))
