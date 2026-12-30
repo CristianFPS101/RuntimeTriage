@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/CristianFPS101/RuntimeTriage/internal/rules"
 	"os"
 	"path/filepath"
@@ -246,4 +247,47 @@ func TestPartialAndAmbiguous(t *testing.T) {
 	has(t, r, "CFG001", rules.Unknown)
 	has(t, r, "CI001", rules.Unknown)
 	has(t, r, "ENV001", rules.Unknown)
+}
+
+func TestIncompleteScanCauses(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	const private = "private-directory-name"
+	deep := func(d string) { write(t, d, private+strings.Repeat("/nested", 12)+"/package.json", "{}") }
+	crowded := func(d string) {
+		for i := range 2049 {
+			write(t, d, fmt.Sprintf("%s-2/file%04d", private, i), "")
+		}
+	}
+	oversized := func(d string) { write(t, d, private+"-3/package.json", strings.Repeat(" ", maxFile+1)) }
+	for _, tc := range []struct {
+		name     string
+		trees    []func(string)
+		state    rules.State
+		evidence string
+	}{
+		{"complete", nil, rules.Pass, "1 project scopes detected"},
+		{"depth", []func(string){deep}, rules.Unknown, "1 project scopes detected, scan incomplete: depth limit 12 (1)"},
+		{"entries", []func(string){crowded}, rules.Unknown, "1 project scopes detected, scan incomplete: directory entry limit 2048 (1)"},
+		{"all", []func(string){oversized, crowded, deep}, rules.Unknown,
+			"2 project scopes detected, scan incomplete: depth limit 12 (1), directory entry limit 2048 (1), unreadable or oversized files (1)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			write(t, d, "package.json", "{}")
+			for _, add := range tc.trees {
+				add(d)
+			}
+			r := scanFixture(t, d)
+			if f := r.Findings[0]; f.ID != "SCAN001" || f.State != tc.state || f.Evidence != tc.evidence {
+				t.Errorf("%+v", f)
+			}
+			b, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), private) {
+				t.Error("JSON report exposed a directory name")
+			}
+		})
+	}
 }

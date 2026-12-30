@@ -27,7 +27,8 @@ type scan struct {
 	root      *os.Root
 	base      string
 	remaining int64
-	partial   bool
+	unread    int  // files that could not be read in full
+	full      bool // the finding limit was reached
 	host      probe.Snapshot
 	report    rules.Report
 }
@@ -51,7 +52,7 @@ func Scan(dir string) (rules.Report, error) {
 	}
 	defer root.Close()
 	found := detect.Discover(root)
-	s := scan{root: root, base: base, remaining: maxTotal, partial: found.Incomplete}
+	s := scan{root: root, base: base, remaining: maxTotal}
 	var py, js int
 	s.report.Scopes = make([]rules.Scope, 0, len(found.Projects))
 	for i, p := range found.Projects {
@@ -86,7 +87,7 @@ func Scan(dir string) (rules.Report, error) {
 	var rootConfig *config.Config
 	for i, p := range found.Projects {
 		if len(s.report.Findings) >= maxFindings {
-			s.partial = true
+			s.full = true
 			break
 		}
 		c := s.project(s.report.Scopes[i].Source, p)
@@ -102,7 +103,7 @@ func Scan(dir string) (rules.Report, error) {
 	}
 	for i, workflow := range found.Workflows {
 		if len(s.report.Findings) >= maxFindings {
-			s.partial = true
+			s.full = true
 			break
 		}
 		data, ok := s.read(workflow, 512<<10)
@@ -112,7 +113,7 @@ func Scan(dir string) (rules.Report, error) {
 		}
 		for _, rt := range runtimes {
 			if len(s.report.Findings) >= maxFindings {
-				s.partial = true
+				s.full = true
 				break
 			}
 			if rt.VersionFile != "" && rootConfig != nil {
@@ -126,14 +127,21 @@ func Scan(dir string) (rules.Report, error) {
 			s.add("", rules.CI(fmt.Sprintf("workflow #%d", i+1), rt, scopes[rt.Tool]))
 		}
 	}
-	s.report.Findings = append(rules.Discovery(len(found.Projects), s.partial), s.report.Findings...)
+	causes := found.Causes
+	if s.unread > 0 {
+		causes = append(causes, fmt.Sprintf("unreadable or oversized files (%d)", s.unread))
+	}
+	if s.full {
+		causes = append(causes, fmt.Sprintf("finding limit %d", maxFindings))
+	}
+	s.report.Findings = append(rules.Discovery(len(found.Projects), causes), s.report.Findings...)
 	return s.report, nil
 }
 
 func (s *scan) add(label string, fs []rules.Finding) {
 	for _, f := range fs {
 		if len(s.report.Findings) >= maxFindings {
-			s.partial = true
+			s.full = true
 			return
 		}
 		if label != "" {
@@ -147,7 +155,7 @@ func (s *scan) read(name string, limit int64) ([]byte, bool) {
 	b, ok := security.Read(s.root, name, min(limit, s.remaining))
 	s.remaining -= int64(len(b))
 	if !ok {
-		s.partial = true
+		s.unread++
 	}
 	return b, ok
 }
@@ -195,7 +203,7 @@ func (s *scan) project(label string, p detect.Project) *config.Config {
 	malformed := slices.ContainsFunc(c.Issues, func(name string) bool { return strings.HasPrefix(name, ".env") })
 	for _, req := range c.Required {
 		if len(s.report.Findings) >= maxFindings {
-			s.partial = true
+			s.full = true
 			break
 		}
 		state := config.Missing

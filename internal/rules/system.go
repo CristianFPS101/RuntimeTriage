@@ -7,16 +7,18 @@ import (
 	"strings"
 )
 
-func Discovery(count int, partial bool) []Finding {
+// Discovery takes the causes of an incomplete scan. They must be fixed labels
+// without names, paths or system errors.
+func Discovery(count int, causes []string) []Finding {
 	state := Pass
-	if partial {
+	if len(causes) > 0 {
 		state = Unknown
 	} else if count == 0 {
 		state = Skipped
 	}
 	evidence := fmt.Sprintf("%d project scopes detected", count)
-	if partial {
-		evidence += ", scan incomplete"
+	if len(causes) > 0 {
+		evidence += ", scan incomplete: " + strings.Join(causes, ", ")
 	}
 	return []Finding{finding("SCAN001", state, "scan root", evidence)}
 }

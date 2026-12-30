@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -127,7 +128,7 @@ func TestDiscoverLimits(t *testing.T) {
 		}
 		addFile(t, dir, path+"requirements.txt")
 		got := Discover(openDirectory(t, dir))
-		if !got.Incomplete || len(got.Projects) != 1 {
+		if !got.Incomplete || !reflect.DeepEqual(got.Causes, []string{"depth limit 12 (1)"}) || len(got.Projects) != 1 {
 			t.Fatalf("expected scan with pruned depth: %#v", got)
 		}
 	})
@@ -137,7 +138,7 @@ func TestDiscoverLimits(t *testing.T) {
 			addFile(t, dir, fmt.Sprintf("p%03d/package.json", i))
 		}
 		got := Discover(openDirectory(t, dir))
-		if !got.Incomplete || len(got.Projects) != maxProjects {
+		if !got.Incomplete || !reflect.DeepEqual(got.Causes, []string{"project limit 128"}) || len(got.Projects) != maxProjects {
 			t.Fatalf("project limit not enforced: %d, incomplete %t", len(got.Projects), got.Incomplete)
 		}
 	})
@@ -149,7 +150,7 @@ func TestDiscoverLimits(t *testing.T) {
 			}
 		}
 		got := Discover(openDirectory(t, dir))
-		if !got.Incomplete || len(got.Projects) != 1 {
+		if !got.Incomplete || !reflect.DeepEqual(got.Causes, []string{"directory limit 512"}) || len(got.Projects) != 1 {
 			t.Fatalf("expected scan with pruned directories: %#v", got)
 		}
 	})
@@ -159,7 +160,7 @@ func TestDiscoverLimits(t *testing.T) {
 			addFile(t, dir, fmt.Sprintf("file%04d", i))
 		}
 		got := Discover(openDirectory(t, dir))
-		if !got.Incomplete || len(got.Projects) != 0 {
+		if !got.Incomplete || !reflect.DeepEqual(got.Causes, []string{"directory entry limit 2048 (1)"}) || len(got.Projects) != 0 {
 			t.Fatalf("expected oversized listing skipped: %#v", got)
 		}
 	})
@@ -169,7 +170,7 @@ func TestDiscoverLimits(t *testing.T) {
 			addFile(t, dir, fmt.Sprintf(".github/workflows/w%03d.yml", i))
 		}
 		got := Discover(openDirectory(t, dir))
-		if !got.Incomplete || len(got.Workflows) != maxWorkflows || got.Workflows[0] != ".github/workflows/w000.yml" {
+		if !got.Incomplete || !reflect.DeepEqual(got.Causes, []string{"workflow limit 64"}) || len(got.Workflows) != maxWorkflows || got.Workflows[0] != ".github/workflows/w000.yml" {
 			t.Fatalf("workflow limit not enforced: %d, incomplete %t", len(got.Workflows), got.Incomplete)
 		}
 	})
@@ -182,5 +183,52 @@ func TestDiscoverClosedRoot(t *testing.T) {
 	}
 	if got := Discover(root); !got.Incomplete || len(got.Projects) != 0 {
 		t.Fatalf("expected incomplete scan on unreadable root: %#v", got)
+	}
+}
+
+func TestDiscoverCauseOrder(t *testing.T) {
+	dir := fixture(t, "package.json", strings.Repeat("a/", maxDepth+1)+"package.json", strings.Repeat("b/", maxDepth+1)+"package.json")
+	for i := 0; i <= maxDirectoryEntries; i++ {
+		addFile(t, dir, fmt.Sprintf("crowded/file%04d", i))
+	}
+	for i := 0; i <= maxWorkflows; i++ {
+		addFile(t, dir, fmt.Sprintf(".github/workflows/w%03d.yml", i))
+	}
+	want := []string{"depth limit 12 (2)", "directory entry limit 2048 (1)", "workflow limit 64"}
+	for i := 0; i < 2; i++ {
+		if got := Discover(openDirectory(t, dir)); !got.Incomplete || !reflect.DeepEqual(got.Causes, want) {
+			t.Fatalf("causes %q, incomplete %t", got.Causes, got.Incomplete)
+		}
+	}
+}
+
+func TestDiscoverTotalEntries(t *testing.T) {
+	root := openDirectory(t, fixture(t, "package.json", "child/package.json", "file"))
+	for _, test := range []struct {
+		left     int // entries the scan may still list
+		projects int
+	}{{2, 0}, {3, 1}} {
+		s := scanner{entries: maxTotalEntries - test.left}
+		s.walk(root, ".", 0)
+		s.explain()
+		if !s.Incomplete || !reflect.DeepEqual(s.Causes, []string{"total entry limit 20000"}) || len(s.Projects) != test.projects {
+			t.Errorf("%d left: %#v", test.left, s.Discovery)
+		}
+	}
+}
+
+func TestDiscoverUnreadableDirectory(t *testing.T) {
+	dir := fixture(t, "package.json", "locked/package.json")
+	locked := filepath.Join(dir, "locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	if _, err := os.ReadDir(locked); err == nil {
+		t.Skip("this user can read every directory")
+	}
+	got := Discover(openDirectory(t, dir))
+	if !got.Incomplete || !reflect.DeepEqual(got.Causes, []string{"unreadable directories (1)"}) || len(got.Projects) != 1 {
+		t.Fatalf("unexpected discovery: %#v", got)
 	}
 }

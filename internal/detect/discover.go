@@ -3,6 +3,7 @@ package detect
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path"
@@ -28,10 +29,12 @@ type Project struct {
 }
 
 // Discovery includes rooted workflow paths and whether scanning was curtailed.
+// Causes says why, as fixed labels in a fixed order. It never contains a name.
 type Discovery struct {
 	Projects   []Project
 	Workflows  []string
 	Incomplete bool
+	Causes     []string
 }
 
 // Discover scans the provided root without following links into child directories.
@@ -40,6 +43,7 @@ func Discover(root *os.Root) Discovery {
 	scan.findWorkflows(root)
 	scan.walk(root, ".", 0)
 	sort.Slice(scan.Projects, func(i, j int) bool { return scan.Projects[i].Dir < scan.Projects[j].Dir })
+	scan.explain()
 	return scan.Discovery
 }
 
@@ -47,21 +51,48 @@ type scanner struct {
 	Discovery
 	directories int
 	entries     int
+	// Directories that were cut off at the depth limit, too large to list or unreadable.
+	deep, oversized, unreadable int
+	// Limits that stopped the scan.
+	fullDirectories, fullEntries, fullProjects, fullWorkflows bool
+}
+
+func (s *scanner) explain() {
+	add := func(hit bool, format string, args ...any) {
+		if hit {
+			s.Causes = append(s.Causes, fmt.Sprintf(format, args...))
+		}
+	}
+	add(s.deep > 0, "depth limit %d (%d)", maxDepth, s.deep)
+	add(s.oversized > 0, "directory entry limit %d (%d)", maxDirectoryEntries, s.oversized)
+	add(s.fullEntries, "total entry limit %d", maxTotalEntries)
+	add(s.fullDirectories, "directory limit %d", maxDirectories)
+	add(s.fullProjects, "project limit %d", maxProjects)
+	add(s.fullWorkflows, "workflow limit %d", maxWorkflows)
+	add(s.unreadable > 0, "unreadable directories (%d)", s.unreadable)
+	s.Incomplete = len(s.Causes) > 0
 }
 
 func (s *scanner) list(root *os.Root) []os.DirEntry {
 	file, err := root.Open(".")
 	if err != nil {
-		s.Incomplete = true
+		s.unreadable++
 		return nil
 	}
 	defer file.Close()
 	limit := min(maxDirectoryEntries, maxTotalEntries-s.entries)
 	entries, err := file.ReadDir(limit + 1)
 	s.entries += min(limit, len(entries))
-	if (err != nil && !errors.Is(err, io.EOF)) || len(entries) > limit {
-		// Process whole listings so filesystem iteration order cannot change which files are used.
-		s.Incomplete = true
+	// Process whole listings so filesystem iteration order cannot change which files are used.
+	switch {
+	case err != nil && !errors.Is(err, io.EOF):
+		s.unreadable++
+		return nil
+	case len(entries) > maxDirectoryEntries:
+		s.oversized++
+		return nil
+	case len(entries) > limit:
+		s.fullEntries = true
 		return nil
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
@@ -108,12 +139,19 @@ func (s *scanner) walk(root *os.Root, dir string, depth int) {
 			continue
 		}
 		if depth == maxDepth || s.directories == maxDirectories || s.entries == maxTotalEntries || len(s.Projects) == maxProjects {
-			s.Incomplete = true
+			if depth == maxDepth {
+				s.deep++
+			}
+			s.fullDirectories = s.fullDirectories || s.directories == maxDirectories
+			s.fullEntries = s.fullEntries || s.entries == maxTotalEntries
+			s.fullProjects = s.fullProjects || len(s.Projects) == maxProjects
 			break
 		}
+		unreadable := s.unreadable
 		child := s.openChild(root, entry.Name())
 		if child == nil {
-			s.Incomplete = true
+			// Also count a directory that was removed or replaced after the listing.
+			s.unreadable = unreadable + 1
 			continue
 		}
 		s.walk(child, path.Join(dir, entry.Name()), depth+1)
@@ -138,7 +176,7 @@ func (s *scanner) openChild(root *os.Root, name string) *os.Root {
 		return nil
 	}
 	if err != nil {
-		s.Incomplete = true
+		s.unreadable++
 		return nil
 	}
 	if !info.IsDir() {
@@ -146,13 +184,13 @@ func (s *scanner) openChild(root *os.Root, name string) *os.Root {
 	}
 	child, err := root.OpenRoot(name)
 	if err != nil {
-		s.Incomplete = true
+		s.unreadable++
 		return nil
 	}
 	opened, err := child.Stat(".")
 	if err != nil || !os.SameFile(info, opened) {
 		child.Close()
-		s.Incomplete = true
+		s.unreadable++
 		return nil
 	}
 	return child
@@ -166,7 +204,9 @@ func (s *scanner) hasVenvConfig(root *os.Root, dir string) bool {
 	defer venv.Close()
 	info, err := venv.Lstat("pyvenv.cfg")
 	if err != nil {
-		s.Incomplete = s.Incomplete || !errors.Is(err, os.ErrNotExist)
+		if !errors.Is(err, os.ErrNotExist) {
+			s.unreadable++
+		}
 		return false
 	}
 	return info.Mode().IsRegular()
@@ -189,7 +229,7 @@ func (s *scanner) findWorkflows(root *os.Root) {
 			continue
 		}
 		if len(s.Workflows) == maxWorkflows {
-			s.Incomplete = true
+			s.fullWorkflows = true
 			break
 		}
 		s.Workflows = append(s.Workflows, path.Join(".github/workflows", entry.Name()))
