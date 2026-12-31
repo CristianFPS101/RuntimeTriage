@@ -56,3 +56,28 @@ Remediation: Align .nvmrc, .node-version and package.json.
 ```
 
 Decide which runtime versions the project intends to support before changing the pin or matrix. RuntimeTriage leaves the files untouched.
+
+## Check summary colors on Windows
+
+In a fresh Windows PowerShell session with `runtimetriage.exe` on PATH and
+`NO_COLOR` unset, use an empty directory for this synthetic conflict.
+
+```powershell
+Set-Content -Encoding Ascii .nvmrc '18'
+Set-Content -Encoding Ascii package.json '{"engines":{"node":">=20 <23"}}'
+runtimetriage version
+runtimetriage scan --summary
+$env:NO_COLOR = '1'
+runtimetriage scan --summary
+$env:NO_COLOR = $null
+runtimetriage scan --summary --no-color
+Start-Process runtimetriage.exe -ArgumentList 'scan','--summary' -RedirectStandardOutput summary.txt -WindowStyle Hidden -Wait
+[IO.File]::ReadAllBytes((Resolve-Path summary.txt)) -contains 27
+```
+
+On Windows 10 build 19045 with Windows PowerShell 5.1 in a pseudoconsole
+and RuntimeTriage 0.1.0-beta.2 (windows/amd64), the first scan showed the
+JS003 error label in red. Both opt-outs showed the same label in plain text.
+The redirected summary still contained JS003 and the byte check returned
+`False` (no ESC byte). All four scans exited 1 because the declarations
+disagree. Other findings depend on the host.
