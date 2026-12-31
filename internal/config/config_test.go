@@ -1,6 +1,7 @@
 package config
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -82,5 +83,37 @@ func TestMarkers(t *testing.T) {
 	c.Add(".venv/pyvenv.cfg", []byte("home = /example\nversion = 3.11.4\n"))
 	if len(c.Locks) != 4 || len(c.Venvs) != 1 || !c.Venvs[0].Valid || len(c.Issues) > 0 {
 		t.Fatal(c)
+	}
+}
+
+func TestConfigEncodings(t *testing.T) {
+	for _, file := range []struct{ name, lf string }{
+		{"package.json", "{\n  \"engines\": {\"node\": \">=18\"}\n}\n"},
+		{"pyproject.toml", "[project]\nrequires-python = '>=3.10'\n"},
+		{".env.required", "TRIAGE_TEST_KEY\n"},
+	} {
+		t.Run(file.name, func(t *testing.T) {
+			var baseline Config
+			baseline.Add(file.name, []byte(file.lf))
+			if len(baseline.Issues) != 0 || len(baseline.Declarations)+len(baseline.Required) != 1 {
+				t.Fatalf("unexpected LF baseline: %+v", baseline)
+			}
+			crlf := strings.ReplaceAll(file.lf, "\n", "\r\n")
+			const bom = "\xef\xbb\xbf"
+			for _, tc := range []struct{ name, body string }{
+				{"LF", file.lf}, {"CRLF", crlf}, {"BOM-LF", bom + file.lf}, {"BOM-CRLF", bom + crlf},
+			} {
+				var got Config
+				got.Add(file.name, []byte(tc.body))
+				if !reflect.DeepEqual(got, baseline) {
+					t.Errorf("%s: got %+v, want %+v", tc.name, got, baseline)
+				}
+			}
+			var bad Config
+			bad.Add(file.name, []byte(bom+file.lf+"\xff"))
+			if !reflect.DeepEqual(bad.Issues, []string{file.name}) || len(bad.Declarations)+len(bad.Required) != 0 {
+				t.Errorf("invalid UTF-8 supplied evidence or lost the parse issue: %+v", bad)
+			}
+		})
 	}
 }

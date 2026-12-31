@@ -291,3 +291,58 @@ func TestIncompleteScanCauses(t *testing.T) {
 		})
 	}
 }
+
+func TestInvalidUTF8CannotVerifyRequirement(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("TRIAGE_TEST_KEY", "present")
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".env.required")
+	for _, suffix := range []string{"", "\xff"} {
+		if err := os.WriteFile(path, []byte("\ufeffTRIAGE_TEST_KEY\r\n"+suffix), 0600); err != nil {
+			t.Fatal(err)
+		}
+		r := scanFixture(t, dir)
+		if suffix == "" {
+			has(t, r, "ENV001", rules.Pass)
+			continue
+		}
+		has(t, r, "CFG001", rules.Unknown)
+		for _, f := range r.Findings {
+			if f.ID == "ENV001" && f.State == rules.Pass {
+				t.Fatal("invalid requirement reported as verified")
+			}
+		}
+	}
+}
+
+func TestConfigEncodingFindings(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("TRIAGE_TEST_KEY", "present")
+	for _, file := range []struct {
+		name, lf, id string
+		state        rules.State
+	}{
+		{"package.json", "{\n  \"engines\": {\"node\": \">=18\"}\n}\n", "JS002", rules.Unknown},
+		{"pyproject.toml", "[project]\nrequires-python = '>=3.10'\n", "PY002", rules.Unknown},
+		{".env.required", "TRIAGE_TEST_KEY\n", "ENV001", rules.Pass},
+	} {
+		t.Run(file.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, file.name, file.lf)
+			baseline := scanFixture(t, dir)
+			has(t, baseline, file.id, file.state)
+			crlf := strings.ReplaceAll(file.lf, "\n", "\r\n")
+			for _, tc := range []struct{ name, body string }{
+				{"CRLF", crlf}, {"BOM-LF", "\ufeff" + file.lf}, {"BOM-CRLF", "\ufeff" + crlf},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					write(t, dir, file.name, tc.body)
+					got := scanFixture(t, dir)
+					if !reflect.DeepEqual(got.Findings, baseline.Findings) {
+						t.Errorf("findings = %+v, want LF findings %+v", got.Findings, baseline.Findings)
+					}
+				})
+			}
+		})
+	}
+}
