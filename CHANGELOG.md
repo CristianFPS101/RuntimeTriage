@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On Windows, JS006 can read the pnpm version from a matching package behind a [static npm launcher](docs/PRIVACY.md#what-may-run). A version mismatch produces a warning.
+
 ## 0.1.0-beta.2 — GitHub Action beta
 
 - Added a composite GitHub Action with a signed beta 2 CLI pin, optional beta 1 compatibility, architecture selection, per-state counts, policy thresholds and opt-in report uploads.
