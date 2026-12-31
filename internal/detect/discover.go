@@ -123,7 +123,7 @@ func (s *scanner) walk(root *os.Root, dir string, depth int) {
 				project.Node = true
 			case ".env.example", ".env.required":
 				hasEnvDeclaration = true
-			case ".env":
+			case ".tool-versions", ".env":
 			default:
 				continue
 			}
