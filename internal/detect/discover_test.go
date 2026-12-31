@@ -41,7 +41,7 @@ func openDirectory(t *testing.T, dir string) *os.Root {
 
 func TestDiscoverNested(t *testing.T) {
 	dir := fixture(t,
-		"package.json", "tsconfig.json", "package-lock.json", ".nvmrc", ".node-version",
+		"package.json", "tsconfig.json", "package-lock.json", ".nvmrc", ".node-version", ".tool-versions",
 		"pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "npm-shrinkwrap.json", "pyproject.toml",
 		".env", ".env.example", ".env.required", ".venv/pyvenv.cfg",
 		".venv/Lib/package.json", "venv/package.json", "tools/requirements.txt",
@@ -55,7 +55,7 @@ func TestDiscoverNested(t *testing.T) {
 	want := Discovery{
 		Projects: []Project{
 			{Dir: ".", Python: true, Node: true, TypeScript: true, Files: []string{
-				".env", ".env.example", ".env.required", ".node-version", ".nvmrc",
+				".env", ".env.example", ".env.required", ".node-version", ".nvmrc", ".tool-versions",
 				".venv/pyvenv.cfg", "bun.lock", "bun.lockb", "npm-shrinkwrap.json", "package-lock.json", "package.json",
 				"pnpm-lock.yaml", "pyproject.toml", "tsconfig.json", "yarn.lock",
 			}},

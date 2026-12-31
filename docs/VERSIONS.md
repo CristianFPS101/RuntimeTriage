@@ -80,7 +80,7 @@ The three cases come from `TestPipLinkAndMultiplePython` in [probe_test.go](../i
 
 ## Limits and evidence
 
-Numeric pins in `.python-version`, `.nvmrc` and `.node-version` accept full or partial releases. A range in one of those files stays unresolved. PEP 440 declarations in pyproject.toml and uv.lock need an operator. Poetry's project and lockfile constraints also support numeric caret, tilde, wildcard and alternative expressions. See the [Poetry constraint syntax](https://python-poetry.org/docs/dependency-specification/). The [setup-python action](https://github.com/actions/setup-python/blob/main/docs/advanced-usage.md) accepts semver syntax, including x-ranges.
+Numeric pins in `.python-version`, `.nvmrc`, `.node-version` and `.tool-versions` (`nodejs` and `python` lines only) accept full or partial releases. In `.tool-versions`, `system`, a list of fallback versions and malformed entries stay unresolved. A range in one of those files stays unresolved. PEP 440 declarations in pyproject.toml and uv.lock need an operator. Poetry's project and lockfile constraints also support numeric caret, tilde, wildcard and alternative expressions. See the [Poetry constraint syntax](https://python-poetry.org/docs/dependency-specification/). The [setup-python action](https://github.com/actions/setup-python/blob/main/docs/advanced-usage.md) accepts semver syntax, including x-ranges.
 
 The parser leaves prereleases, build or local suffixes, epochs, post releases,
 dynamic expressions, aliases such as `lts/*`, and unsupported syntax unresolved.
