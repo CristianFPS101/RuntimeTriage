@@ -261,6 +261,9 @@ func managerVersion(name, path string) string {
 	if err != nil || !security.LocalPath(real) {
 		return ""
 	}
+	if runtime.GOOS == "windows" && name == "pnpm" && strings.EqualFold(filepath.Base(path), "pnpm.cmd") {
+		return pnpmShimVersion(filepath.Dir(path))
+	}
 	dir := filepath.Dir(real)
 	packageDir := filepath.Dir(dir)
 	if name == "npm" && strings.EqualFold(filepath.Base(real), "npm.cmd") {
@@ -281,32 +284,36 @@ func managerVersion(name, path string) string {
 		return ""
 	}
 	defer root.Close()
-	data, ok := security.Read(root, "package.json", 256<<10)
-	if !ok {
-		return ""
-	}
-	var pkg struct {
-		Name, Version string
-		Bin           json.RawMessage
-	}
-	if json.Unmarshal(data, &pkg) != nil || pkg.Name != name {
-		return ""
-	}
-	var entry string
-	if json.Unmarshal(pkg.Bin, &entry) != nil {
-		var entries map[string]string
-		if json.Unmarshal(pkg.Bin, &entries) != nil {
-			return ""
-		}
-		entry = entries[name]
-	}
+	entry, raw := packageBin(root, "package.json", name)
 	if entry == "" || !filepath.IsLocal(entry) || key(filepath.Join(packageDir, entry)) != key(real) {
 		return ""
 	}
 	if st, err := root.Lstat(entry); err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
-	return numeric(pkg.Version)
+	return numeric(raw)
+}
+
+func packageBin(root *os.Root, manifest, name string) (entry, rawVersion string) {
+	data, ok := security.Read(root, manifest, 256<<10)
+	if !ok {
+		return "", ""
+	}
+	var pkg struct {
+		Name, Version string
+		Bin           json.RawMessage
+	}
+	if json.Unmarshal(data, &pkg) != nil || pkg.Name != name {
+		return "", ""
+	}
+	if json.Unmarshal(pkg.Bin, &entry) != nil {
+		var entries map[string]string
+		if json.Unmarshal(pkg.Bin, &entries) != nil {
+			return "", ""
+		}
+		entry = entries[name]
+	}
+	return entry, pkg.Version
 }
 
 var directPython = regexp.MustCompile(`(?i)^python(?:[0-9]+(?:\.[0-9]+)?)?(?:\.exe)?$`)
