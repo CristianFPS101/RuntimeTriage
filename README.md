@@ -92,6 +92,27 @@ Choose at most one structured format. Redirect stdout to a file outside the proj
 
 **Exit codes** are 0 for no confirmed errors, 1 for one or more ERROR findings and 2 for a usage, scan or output failure. PASS records a successful check. WARNING flags an ambiguity or concern. SKIPPED indicates a check with no applicable input. UNKNOWN identifies insufficient evidence. A zero exit can include UNKNOWN. Automation requiring full verification should also check `findings[].state`.
 
+### Keep the JSON report in a shell job
+
+This POSIX shell example needs `jq` and `mktemp`. Run it from the project root with the binary at `./runtimetriage`. The scan saves stdout and stderr separately outside the project. Capturing the status immediately lets `set -e` stay on while the job counts UNKNOWN findings, even when a confirmed error makes the scan fail.
+
+```sh
+set -e
+report_dir=$(mktemp -d)
+printf 'Scan output in %s\n' "$report_dir"
+status=0
+./runtimetriage scan --json --path . >"$report_dir/report.json" 2>"$report_dir/scan.err" || status=$?
+case $status in
+  0|1) jq '[.findings[] | select(.state == "UNKNOWN")] | length' "$report_dir/report.json" ;;
+  2)   echo "RuntimeTriage failed to run or write the report" >&2
+       cat "$report_dir/scan.err" >&2 ;;
+  *)   echo "Unexpected RuntimeTriage status $status" >&2 ;;
+esac
+exit "$status"
+```
+
+To check all three cases, build with `go build ./cmd/runtimetriage` and use two empty temporary directories. Set `PATH` to one **only for the scan command** so the shell still finds `jq`. Scan the other directory (exit 0), then `testdata/conflicts` (exit 1). Replace `--path .` with `--invalid-flag` for exit 2. Only the first two runs should print a count.
+
 ## Add a GitHub Actions step
 
 Start with a report on one pull request. Give your GitHub-hosted job `contents: read` and keep any runtime setup steps between checkout and RuntimeTriage. The Action downloads and verifies the CLI automatically.
