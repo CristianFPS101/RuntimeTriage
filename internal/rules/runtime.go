@@ -29,7 +29,7 @@ func availability(id, name, source string, s probe.Snapshot) Finding {
 
 func parseDeclaration(d config.Declaration) (version.Range, bool) {
 	switch d.Source {
-	case ".python-version", ".node-version", ".nvmrc":
+	case ".python-version", ".node-version", ".nvmrc", ".tool-versions":
 		return version.ParsePin(d.Spec, d.Tool == "python")
 	case "pyproject.toml requires-python", "uv.lock requires-python":
 		return version.ParsePEP440(d.Spec)
