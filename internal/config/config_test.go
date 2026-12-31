@@ -84,3 +84,26 @@ func TestMarkers(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestToolVersions(t *testing.T) {
+	var c Config
+	c.Add(".tool-versions", []byte("# pins\nruby 3.3.0\nnodejs 22.1.0 # comment\npython 3.12.4\n"))
+	want := []Declaration{{"node", "22.1.0", ".tool-versions"}, {"python", "3.12.4", ".tool-versions"}}
+	if len(c.Issues) > 0 || len(c.Declarations) != len(want) {
+		t.Fatalf("%+v", c)
+	}
+	for i := range want {
+		if c.Declarations[i] != want[i] {
+			t.Errorf("declaration %d = %+v, want %+v", i, c.Declarations[i], want[i])
+		}
+	}
+	// system, fallback lists, repeats and malformed entries stay unresolved:
+	// they are kept as declarations the pin parser will reject.
+	for _, body := range []string{"nodejs system\n", "nodejs 22.1.0 20.0.0\n", "nodejs 22\nnodejs 20\n", "python\n", "python latest\n"} {
+		var c Config
+		c.Add(".tool-versions", []byte(body))
+		if len(c.Declarations) != 1 || c.Declarations[0].Source != ".tool-versions" {
+			t.Errorf("%q: %+v", body, c)
+		}
+	}
+}
