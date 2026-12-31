@@ -74,6 +74,8 @@ func (c *Config) Add(name string, b []byte) {
 		if ok {
 			c.Declarations = append(c.Declarations, Declaration{tool, pin, name})
 		}
+	case ".tool-versions":
+		ok = c.toolVersions(text)
 	case "pyproject.toml", "poetry.lock", "uv.lock":
 		ok = c.python(name, text)
 	case ".env", ".env.required", ".env.example":
@@ -100,6 +102,44 @@ func (c *Config) Add(name string, b []byte) {
 	if !ok {
 		c.Issues = append(c.Issues, name)
 	}
+}
+
+// toolVersions reads one asdf/mise pin per supported tool. Other tools are
+// ignored. A second version, "system" or a malformed entry stays in the
+// declaration so the rules report it unresolved instead of guessing; only
+// the version tokens are kept, never the raw line.
+func (c *Config) toolVersions(text string) bool {
+	index := map[string]int{}
+	for line := range strings.SplitSeq(text, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		var tool string
+		switch fields[0] {
+		case "nodejs":
+			tool = "node"
+		case "python":
+			tool = "python"
+		default:
+			continue
+		}
+		var versions []string
+		for _, field := range fields[1:] {
+			if strings.HasPrefix(field, "#") {
+				break
+			}
+			versions = append(versions, field)
+		}
+		spec := strings.Join(versions, " ")
+		if i, seen := index[tool]; seen {
+			c.Declarations[i].Spec += " " + spec
+			continue
+		}
+		index[tool] = len(c.Declarations)
+		c.Declarations = append(c.Declarations, Declaration{tool, spec, ".tool-versions"})
+	}
+	return true
 }
 
 func nvmPin(text string) (string, bool) {
