@@ -2,10 +2,12 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/CristianFPS101/RuntimeTriage/internal/rules"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -56,6 +58,51 @@ func TestFixture(t *testing.T) {
 	}
 	has(t, r, "ENV001", rules.Pass)
 }
+func TestENV001ProcessKeyCase(t *testing.T) {
+	const key = "RT_TEST_CASE_KEY"
+	const lower = "rt_test_case_key"
+	const value = "synthetic-case-test-value"
+	d := t.TempDir()
+	write(t, d, "package.json", "{}")
+	write(t, d, ".env.required", key+"\n")
+	t.Setenv("PATH", t.TempDir())
+	for _, name := range []string{key, lower} {
+		t.Setenv(name, "") // Register cleanup before removing any inherited value.
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	lowerState := rules.Error
+	if runtime.GOOS == "windows" {
+		lowerState = rules.Pass
+	}
+	for _, tc := range []struct {
+		name, spelling string
+		want           rules.State
+	}{
+		{"exact", key, rules.Pass},
+		{"lowercase", lower, lowerState},
+		{"absent", "", rules.Error},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.spelling != "" {
+				t.Setenv(tc.spelling, value)
+			}
+			r := scanFixture(t, d)
+			has(t, r, "ENV001", tc.want)
+			b, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, private := range []string{key, lower, value} {
+				if strings.Contains(string(b), private) {
+					t.Fatal("JSON report exposed process environment data")
+				}
+			}
+		})
+	}
+}
 func write(t *testing.T, d, n, body string) {
 	t.Helper()
 	p := filepath.Join(d, n)
@@ -90,6 +137,61 @@ func snapshot(t *testing.T, d string) map[string]string {
 		t.Fatal(e)
 	}
 	return result
+}
+func TestENV001OncePerProjectKey(t *testing.T) {
+	const shared, second, value = "RT_TEST_SHARED_KEY", "RT_TEST_SECOND_KEY", "synthetic-shared-value"
+	d := t.TempDir()
+	for _, dir := range []string{"one", "two"} {
+		write(t, d, dir+"/.env.required", shared+"\n")
+		write(t, d, dir+"/.env.example", shared+"= # required\n"+second+"= # required\n")
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv(second, value)
+	for _, tc := range []struct {
+		name string
+		set  bool
+		text string
+		want rules.State
+		exit int
+	}{
+		{"missing", false, "", rules.Error, 1},
+		{"empty", true, "", rules.Warning, 0},
+		{"set", true, value, rules.Pass, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(shared, tc.text) // Register cleanup before removing any inherited value.
+			if !tc.set {
+				if err := os.Unsetenv(shared); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := scanFixture(t, d)
+			got := map[string]rules.State{}
+			count := 0
+			for _, f := range r.Findings {
+				if f.ID == "ENV001" {
+					got[f.Source] = f.State
+					count++
+				}
+			}
+			want := map[string]rules.State{
+				"project #1 / .env.required line 1": tc.want, "project #1 / .env.example line 2": rules.Pass,
+				"project #2 / .env.required line 1": tc.want, "project #2 / .env.example line 2": rules.Pass,
+			}
+			if count != 4 || !reflect.DeepEqual(got, want) || r.ExitCode() != tc.exit {
+				t.Fatalf("%d findings, exit %d: %v", count, r.ExitCode(), got)
+			}
+			b, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, private := range []string{shared, second, value} {
+				if strings.Contains(string(b), private) {
+					t.Fatal("JSON report exposed a name or value")
+				}
+			}
+		})
+	}
 }
 func TestReadOnlyAndPrivate(t *testing.T) {
 	d := filepath.Join(t.TempDir(), "private-user 空")
@@ -147,6 +249,49 @@ func TestPartialAndAmbiguous(t *testing.T) {
 	has(t, r, "ENV001", rules.Unknown)
 }
 
+func TestIncompleteScanCauses(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	const private = "private-directory-name"
+	deep := func(d string) { write(t, d, private+strings.Repeat("/nested", 12)+"/package.json", "{}") }
+	crowded := func(d string) {
+		for i := range 2049 {
+			write(t, d, fmt.Sprintf("%s-2/file%04d", private, i), "")
+		}
+	}
+	oversized := func(d string) { write(t, d, private+"-3/package.json", strings.Repeat(" ", maxFile+1)) }
+	for _, tc := range []struct {
+		name     string
+		trees    []func(string)
+		state    rules.State
+		evidence string
+	}{
+		{"complete", nil, rules.Pass, "1 project scopes detected"},
+		{"depth", []func(string){deep}, rules.Unknown, "1 project scopes detected, scan incomplete: depth limit 12 (1)"},
+		{"entries", []func(string){crowded}, rules.Unknown, "1 project scopes detected, scan incomplete: directory entry limit 2048 (1)"},
+		{"all", []func(string){oversized, crowded, deep}, rules.Unknown,
+			"2 project scopes detected, scan incomplete: depth limit 12 (1), directory entry limit 2048 (1), unreadable or oversized files (1)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			write(t, d, "package.json", "{}")
+			for _, add := range tc.trees {
+				add(d)
+			}
+			r := scanFixture(t, d)
+			if f := r.Findings[0]; f.ID != "SCAN001" || f.State != tc.state || f.Evidence != tc.evidence {
+				t.Errorf("%+v", f)
+			}
+			b, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), private) {
+				t.Error("JSON report exposed a directory name")
+			}
+		})
+	}
+}
+
 func TestInvalidUTF8CannotVerifyRequirement(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("TRIAGE_TEST_KEY", "present")
@@ -167,5 +312,37 @@ func TestInvalidUTF8CannotVerifyRequirement(t *testing.T) {
 				t.Fatal("invalid requirement reported as verified")
 			}
 		}
+	}
+}
+
+func TestConfigEncodingFindings(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("TRIAGE_TEST_KEY", "present")
+	for _, file := range []struct {
+		name, lf, id string
+		state        rules.State
+	}{
+		{"package.json", "{\n  \"engines\": {\"node\": \">=18\"}\n}\n", "JS002", rules.Unknown},
+		{"pyproject.toml", "[project]\nrequires-python = '>=3.10'\n", "PY002", rules.Unknown},
+		{".env.required", "TRIAGE_TEST_KEY\n", "ENV001", rules.Pass},
+	} {
+		t.Run(file.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, file.name, file.lf)
+			baseline := scanFixture(t, dir)
+			has(t, baseline, file.id, file.state)
+			crlf := strings.ReplaceAll(file.lf, "\n", "\r\n")
+			for _, tc := range []struct{ name, body string }{
+				{"CRLF", crlf}, {"BOM-LF", "\ufeff" + file.lf}, {"BOM-CRLF", "\ufeff" + crlf},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					write(t, dir, file.name, tc.body)
+					got := scanFixture(t, dir)
+					if !reflect.DeepEqual(got.Findings, baseline.Findings) {
+						t.Errorf("findings = %+v, want LF findings %+v", got.Findings, baseline.Findings)
+					}
+				})
+			}
+		})
 	}
 }

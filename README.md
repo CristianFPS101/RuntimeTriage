@@ -2,7 +2,7 @@
 
 **Find the version mismatch behind a failing CI job.** Compare Python and Node.js requirements with the tools on PATH, package managers, environment declarations and GitHub Actions. The CLI runs locally, reads configuration and never runs repository scripts. Incomplete evidence stays `UNKNOWN`.
 
-**[Download v0.1.0-beta.2](https://github.com/CristianFPS101/RuntimeTriage/releases/tag/v0.1.0-beta.2)** · [Install](#quick-install) · [GitHub Action](#add-a-github-actions-step) · [Discussions](https://github.com/CristianFPS101/RuntimeTriage/discussions) · [First issues](https://github.com/CristianFPS101/RuntimeTriage/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [Contribute](CONTRIBUTING.md)
+**[Download v0.1.0-beta.2](https://github.com/CristianFPS101/RuntimeTriage/releases/tag/v0.1.0-beta.2)** · [Install](#quick-install) · [GitHub Marketplace](https://github.com/marketplace/actions/runtimetriage) · [Action setup](#add-a-github-actions-step) · [Discussions](https://github.com/CristianFPS101/RuntimeTriage/discussions) · [Contribute](#make-a-first-contribution)
 
 [![A Node 18 pin conflicts with the required Node 24–26 range. Correcting the pin clears JS002 and JS003.](docs/media/runtimetriage.gif)](https://github.com/CristianFPS101/RuntimeTriage/raw/refs/heads/main/docs/media/runtimetriage.mp4)
 
@@ -94,7 +94,7 @@ Choose at most one structured format. Redirect stdout to a file outside the proj
 
 ## Add a GitHub Actions step
 
-In an existing GitHub-hosted job, check out your project and configure its runtimes first. Give the job `contents: read`. The Action downloads and verifies the released CLI. No manual RuntimeTriage installation or Go setup is needed.
+Start with a report on one pull request. Give your GitHub-hosted job `contents: read` and keep any runtime setup steps between checkout and RuntimeTriage. The Action downloads and verifies the CLI automatically.
 
 ```yaml
 steps:
@@ -104,10 +104,12 @@ steps:
   - uses: CristianFPS101/RuntimeTriage@0988dae1605e5d1821d486d7d3f6546ebddd9efb
     with:
       path: '.'
-      fail-on: error
+      mode: report
 ```
 
-By default, a confirmed error fails the job. To review results first, set `mode: report`. UNKNOWN means the scanner lacks sufficient evidence. Download or verification failures always stop the step. [Inputs, outputs and full workflows](docs/ACTION.md) · [Python, JavaScript and TypeScript examples](examples/action/README.md)
+Open the workflow run’s **Summary** to review findings. In report mode, even a confirmed conflict leaves the job running. Remove `mode: report` to fail on errors by default. `UNKNOWN` means the scanner lacks enough evidence. Download or verification failures stop the step in either mode.
+
+[Copy a complete workflow](docs/ACTION.md#pull-request-report) · [Inputs and outputs](docs/ACTION.md) · [Python, JavaScript and TypeScript examples](examples/action/README.md)
 
 ## What it checks
 
@@ -135,7 +137,7 @@ SERVICE_ENDPOINT= # required
 OPTIONAL_LABEL=
 ```
 
-Ordinary examples are optional. RuntimeTriage reads `.env` only when explicit requirements exist. It checks required names against the process and the project's `.env` separately. Missing from both is an error. An empty value in either source is a warning. Presence in a file does not imply that the application loads it. RuntimeTriage does not evaluate substitutions, run shell syntax or load environment files into the process. Reports cite declaration lines instead of exposing names or values.
+Ordinary examples are optional. RuntimeTriage reads `.env` only when explicit requirements exist. It checks required names against the process and the project's `.env` separately. Missing from both is an error. An empty value in either source is a warning. Presence in a file does not imply that the application loads it. RuntimeTriage does not evaluate substitutions, run shell syntax or load environment files into the process. A name that both files require is reported once, at its line in `.env.required`. Reports cite declaration lines instead of exposing names or values.
 
 ## Limits and trust
 
@@ -143,9 +145,9 @@ The parser supports a subset of TOML, dotenv, version expressions and GitHub Act
 
 ## Make a first contribution
 
-Ask a [troubleshooting question](https://github.com/CristianFPS101/RuntimeTriage/discussions/categories/questions-and-troubleshooting), [suggest a feature](https://github.com/CristianFPS101/RuntimeTriage/discussions/categories/feature-requests) or [share a workflow](https://github.com/CristianFPS101/RuntimeTriage/discussions/categories/showcase-and-feedback). Use synthetic examples and leave out environment values.
+Did a finding explain a failure or flag an intentional difference? [Share feedback](https://github.com/CristianFPS101/RuntimeTriage/discussions/categories/showcase-and-feedback) with the rule ID, expected result and a small synthetic example. Omit secrets, private paths and environment values. You can also [ask a question](https://github.com/CristianFPS101/RuntimeTriage/discussions/categories/questions-and-troubleshooting) or [suggest a feature](https://github.com/CristianFPS101/RuntimeTriage/discussions/categories/feature-requests).
 
-Pick a small [documentation or testing issue](docs/ISSUES.md#first-contributions). For example, [show how to keep a JSON report when a scan fails](https://github.com/CristianFPS101/RuntimeTriage/issues/4) or [test environment key casing across platforms](https://github.com/CristianFPS101/RuntimeTriage/issues/3). Check the live thread before starting. Use synthetic data and follow the [contributing guide](CONTRIBUTING.md).
+Browse [open first issues](https://github.com/CristianFPS101/RuntimeTriage/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). You can [document how to keep JSON when a scan fails](https://github.com/CristianFPS101/RuntimeTriage/issues/4) or [test Unicode paths and JSON redaction](https://github.com/CristianFPS101/RuntimeTriage/issues/2). Check the thread before starting. Use synthetic data and follow the [contributing guide](CONTRIBUTING.md).
 
 ## Project
 

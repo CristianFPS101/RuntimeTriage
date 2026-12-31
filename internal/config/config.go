@@ -36,7 +36,7 @@ type Config struct {
 }
 
 var Managers = []string{"npm", "pnpm", "yarn", "bun"}
-var locks = map[string]string{"package-lock.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun"}
+var locks = map[string]string{"npm-shrinkwrap.json": "npm", "package-lock.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun"}
 
 // NeedsContent separates existence markers from files whose contents we inspect.
 func NeedsContent(name string) bool {
@@ -368,8 +368,24 @@ func (c *Config) environment(name, text string) bool {
 	if name == ".env" {
 		c.Env = values
 	}
-	c.Required = append(c.Required, required...)
+	c.require(name, required)
 	return true
+}
+
+// require keeps one requirement per key. A key in both files is reported at its
+// line in .env.required, whatever order the files are read in.
+func (c *Config) require(name string, required []Requirement) {
+	index := make(map[string]int, len(c.Required))
+	for i, r := range c.Required {
+		index[r.Key] = i
+	}
+	for _, r := range required {
+		if i, ok := index[r.Key]; !ok {
+			c.Required = append(c.Required, r)
+		} else if name == ".env.required" {
+			c.Required[i] = r
+		}
+	}
 }
 
 func dotenvQuote(lines []string, n int, v string) (last int, empty, ok bool) {

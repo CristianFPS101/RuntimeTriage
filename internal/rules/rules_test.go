@@ -33,9 +33,9 @@ func TestSystem(t *testing.T) {
 	}
 	expect(t, fs, "SYS005", Skipped)
 	expect(t, System(probe.Snapshot{Partial: true}), "SYS001", Unknown)
-	expect(t, Discovery(0, true), "SCAN001", Unknown)
-	expect(t, Discovery(1, false), "SCAN001", Pass)
-	expect(t, Discovery(0, false), "SCAN001", Skipped)
+	expect(t, Discovery(0, []string{"depth limit 12 (1)"}), "SCAN001", Unknown)
+	expect(t, Discovery(1, nil), "SCAN001", Pass)
+	expect(t, Discovery(0, nil), "SCAN001", Skipped)
 }
 
 func TestPythonAndNode(t *testing.T) {

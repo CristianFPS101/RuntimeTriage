@@ -23,13 +23,12 @@ func TestInvalidActiveAndReadLimits(t *testing.T) {
 	}
 	defer root.Close()
 	s := scan{root: root, remaining: 2}
-	if _, ok := s.read(".env", maxFile); ok || !s.partial {
+	if _, ok := s.read(".env", maxFile); ok || s.unread != 1 {
 		t.Fatal("scan byte budget ignored")
 	}
 	s.report.Findings = make([]rules.Finding, maxFindings)
-	s.partial = false
-	s.add("root", rules.Discovery(1, false))
-	if len(s.report.Findings) != maxFindings || !s.partial {
+	s.add("root", rules.Discovery(1, nil))
+	if len(s.report.Findings) != maxFindings || !s.full {
 		t.Fatal("finding cap ignored")
 	}
 }
